@@ -63,10 +63,23 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Limit test build to tablet/phone ARM64
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("TMessagesProj_AppStandalone/build.gradle")
+          s = p.read_text()
+          old = 'abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"'
+          new = 'abiFilters "arm64-v8a"'
+          if old not in s:
+              raise SystemExit("Expected ABI filter line not found; refusing to change build")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Build standalone debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace \
+          ./gradlew --no-daemon --parallel --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             :TMessagesProj_AppStandalone:assembleAfatDebug \
             -POWPENGRAM_BUILD=0
