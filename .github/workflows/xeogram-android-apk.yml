@@ -56,7 +56,7 @@ jobs:
           import re
           p = Path("TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java")
           s = p.read_text()
-          s, n1 = re.subn(r"public static int APP_ID = \\d+;", "public static int APP_ID = 17349;", s)
+          s, n1 = re.subn(r"public static int APP_ID = \d+;", "public static int APP_ID = 17349;", s)
           s, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', 'public static String APP_HASH = "344583e45741c457fe1862106095a5eb";', s)
           if n1 != 1 or n2 != 1:
               raise SystemExit("Could not safely set test API credentials")
@@ -64,8 +64,6 @@ jobs:
           PY
 
       - name: Build standalone debug APK
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace \
