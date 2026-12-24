@@ -1,0 +1,87 @@
+name: XeoGram Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xeogram-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Build test APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          yes | sdkmanager --licenses
+
+      - name: Prepare temporary test signing key
+        run: |
+          mkdir -p TMessagesProj/config
+          keytool -genkeypair -v \
+            -keystore TMessagesProj/config/release.keystore \
+            -storepass android \
+            -alias androidkey \
+            -keypass android \
+            -dname "CN=XeoGram Temporary Test Build" \
+            -keyalg RSA -keysize 2048 -validity 10000
+
+      - name: Use public Telegram test API credentials
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java")
+          s = p.read_text()
+          s, n1 = re.subn(r"public static int APP_ID = \\d+;", "public static int APP_ID = 17349;", s)
+          s, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', 'public static String APP_HASH = "344583e45741c457fe1862106095a5eb";', s)
+          if n1 != 1 or n2 != 1:
+              raise SystemExit("Could not safely set test API credentials")
+          p.write_text(s)
+          PY
+
+      - name: Build standalone debug APK
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            :TMessagesProj_AppStandalone:assembleAfatDebug \
+            -POWPENGRAM_BUILD=0
+
+      - name: Verify APK exists
+        run: |
+          test -s TMessagesProj_AppStandalone/build/outputs/apk/afat/debug/app.apk
+          ls -lh TMessagesProj_AppStandalone/build/outputs/apk/afat/debug/app.apk
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: XeoGram-Android-test-APK
+          path: TMessagesProj_AppStandalone/build/outputs/apk/afat/debug/app.apk
+          if-no-files-found: error
+          retention-days: 7
